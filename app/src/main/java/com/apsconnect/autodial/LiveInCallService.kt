@@ -29,11 +29,13 @@ class LiveInCallService : InCallService() {
     }
     private val callbacks = mutableMapOf<Call, Call.Callback>()
     private val starts = mutableMapOf<Call, Long>()
+    private val noteOwners = mutableMapOf<Call, String>()
     private val handler = Handler(Looper.getMainLooper())
     override fun onCreate() { super.onCreate(); current = this; LiveCallReporter.start(this) }
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
         trackedCalls[call] = UUID.randomUUID().toString(); starts[call] = System.currentTimeMillis()
+        if (LiveCallReporter.enabled(this)) QuickCallNotes.owner()?.let { noteOwners[call] = it }
         val callback = object : Call.Callback() {
             override fun onStateChanged(call: Call, state: Int) { changed() }
             override fun onDetailsChanged(call: Call, details: Call.Details) { changed() }
@@ -43,6 +45,7 @@ class LiveInCallService : InCallService() {
     }
     override fun onCallRemoved(call: Call) {
         callbacks.remove(call)?.let { call.unregisterCallback(it) }
+        noteOwners.remove(call)?.let { prepareQuickNote(call, it) }
         trackedCalls.remove(call); starts.remove(call)
         if (trackedCalls.isEmpty()) {
             LiveCallReporter.publish(this, "ended", null, "unknown", 0, 0, "telecom")
@@ -55,11 +58,31 @@ class LiveInCallService : InCallService() {
     override fun onBringToForeground(showDialpad: Boolean) { openCallUi() }
     override fun onDestroy() {
         callbacks.forEach { (call, cb) -> call.unregisterCallback(cb) }; callbacks.clear()
-        trackedCalls.clear(); starts.clear(); current = null
+        trackedCalls.clear(); starts.clear(); noteOwners.clear(); current = null
         LiveCallReporter.publish(this, "unknown", null, "unknown", 0, 0, "telecom")
         listeners.toList().forEach { it() }; super.onDestroy()
     }
     fun refreshReporting() { changed() }
+    private fun prepareQuickNote(call: Call, ownerKey: String) {
+        if (!LiveCallReporter.enabled(this) || QuickCallNotes.owner() != ownerKey) return
+        val details = call.details
+        val office = OfficeSim.setupSnapshot(this)
+        val account = details.accountHandle
+        if (office.hold || OfficeSim.classify(account?.id, account?.componentName?.flattenToString(), office) != OfficeSim.Match.CHOSEN) return
+        if (details.handlePresentation != TelecomManager.PRESENTATION_ALLOWED || details.connectTimeMillis <= 0) return
+        val handle = details.handle ?: return
+        if (handle.scheme != "tel") return
+        val phone = QuickCallNotePolicy.phone(handle.schemeSpecificPart) ?: return
+        val direction = if (Build.VERSION.SDK_INT >= 29) when (details.callDirection) {
+            Call.Details.DIRECTION_INCOMING -> "incoming"
+            Call.Details.DIRECTION_OUTGOING -> "outgoing"
+            else -> null
+        } else null
+        val createdAt = if (Build.VERSION.SDK_INT >= 26) details.creationTimeMillis else starts[call] ?: 0L
+        if (createdAt > 0 && details.connectTimeMillis in createdAt..System.currentTimeMillis()) {
+            QuickCallNotes.completed(this, QuickCallNotePolicy.Call(phone, createdAt, direction), ownerKey)
+        }
+    }
     private fun changed() {
         val call = trackedCalls.keys.firstOrNull { it.state == Call.STATE_ACTIVE }
             ?: trackedCalls.keys.firstOrNull { it.state == Call.STATE_RINGING } ?: trackedCalls.keys.firstOrNull() ?: return

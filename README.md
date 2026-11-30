@@ -43,6 +43,12 @@ root/device-owner privileges, this is the closest to fully-automatic that's poss
 
 The WebView restores its history and reloads the current page after activity recreation.
 Network/main-page HTTP or TLS failures show Retry; Retry makes the WebView visible again.
+
+## Office call Quick Note
+
+With live reporting enabled, APS Connect as the default Phone app and a confirmed Office SIM, a connected call can show a **Quick Note** notification after the Android call log supplies its completed event. Staff can write a note directly from the notification or tap **Review** to open that call in the CRM. If notifications are unavailable, use **Phone / SIM setup → Pending office call notes**.
+
+Unsent drafts stay on the phone for up to 24 hours and retry with call-log sync for the same login session. The lock-screen notification omits call details. Personal-SIM, withheld-number and ambiguous call-log entries do not generate a Quick Note.
 Loading has a 30-second deadline, and stale navigation callbacks cannot cancel a newer
 page's deadline. A committed visible page stops the native spinner; this does not certify
 that every CRM API request has completed. Normal launches honour server cache freshness;

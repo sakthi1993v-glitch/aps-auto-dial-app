@@ -1,2 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<full-backup-content><exclude domain="sharedpref" path="live_call_reporting.xml" /></full-backup-content>
+<full-backup-content>
+    <exclude domain="sharedpref" path="live_call_reporting.xml" />
+    <exclude domain="sharedpref" path="quick_call_notes.xml" />
+</full-backup-content>

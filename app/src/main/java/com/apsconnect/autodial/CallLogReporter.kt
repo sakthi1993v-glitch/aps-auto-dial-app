@@ -458,6 +458,7 @@ object CallLogReporter {
                 }
             } finally {
                 flushing.set(false)
+                QuickCallNotes.retryPending(context)
             }
         }.start()
     }

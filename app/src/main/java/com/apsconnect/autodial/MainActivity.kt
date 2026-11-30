@@ -49,7 +49,15 @@ class MainActivity : ComponentActivity() {
     private val isStudentEntry: Boolean
         get() = intent?.component?.shortClassName == ".StudentEntry"
     private val crmUrl: String
-        get() = if (isStudentEntry) "$crmBase/student/login" else crmBase
+        get() {
+            if (isStudentEntry) return "$crmBase/student/login"
+            val eventId = intent.getStringExtra(QuickCallNotes.EVENT_ID)
+            val owner = intent.getStringExtra(QuickCallNotes.OWNER)
+            if (eventId != null && QuickCallNotes.authorizedDraft(this, eventId, owner) != null) {
+                return "$crmBase/crm/?quickCallNote=${android.net.Uri.encode(eventId)}"
+            }
+            return crmBase
+        }
     private val callPermissionRequestCode = 100
     private val geoPermissionRequestCode = 101
     private var pendingGeoCallback: android.webkit.GeolocationPermissions.Callback? = null
@@ -290,6 +298,16 @@ class MainActivity : ComponentActivity() {
         // no reason to be asked for CALL_PHONE/SMS/call-log permissions at all.
         if (!isStudentEntry) requestCallPermissionIfNeeded()
         UpdateChecker.checkForUpdate(this)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val eventId = intent.getStringExtra(QuickCallNotes.EVENT_ID)
+        val owner = intent.getStringExtra(QuickCallNotes.OWNER)
+        if (::webView.isInitialized && QuickCallNotes.authorizedDraft(this, eventId, owner) != null) {
+            setIntent(intent)
+            webView.loadUrl(crmUrl)
+        }
     }
 
     // 2026-09: on Android 13+, an app installed by sideload (APK download, not Play Store) has

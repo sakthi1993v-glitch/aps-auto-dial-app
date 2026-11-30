@@ -121,6 +121,7 @@ class LiveCallSetupActivity : Activity() {
         button(t("Open App notification settings","App அறிவிப்பு அமைப்புகளைத் திற")) {
             if(Build.VERSION.SDK_INT>=26) openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName)) else appSettings()
         }
+        button(t("Pending office call notes","நிலுவையில் உள்ள அலுவலக அழைப்புக் குறிப்புகள்")) { startActivity(Intent(this, QuickCallNoteReviewActivity::class.java)) }
         if(Build.VERSION.SDK_INT>=26 && !status.callChannelEnabled) button(t("Enable Phone-call notification channel","போன் அழைப்பு அறிவிப்பு சேனலை இயக்கு")) { openSettings(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName).putExtra(Settings.EXTRA_CHANNEL_ID,"aps_calls")) }
         section(t("5. Default Phone app — precise live calls","5. இயல்புநிலை போன் செயலி — துல்லியமான நேரடி அழைப்புகள்"))
         text(t("Default Phone app: ${if(status.defaultPhone) "APS Connect" else "Another app"}. Exact dialing/connected state and counterparty require the Android Phone role. Without it, activity may be coarse or the number unavailable. APS Connect supplies the incoming and ongoing call screen when you choose this role.",
