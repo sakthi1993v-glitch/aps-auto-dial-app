@@ -23,6 +23,7 @@ import androidx.core.content.ContextCompat
 /** One staff setup screen; all permissions, SIM changes and Phone-role choices stay explicit. English / Tamil via [Lang]. */
 class LiveCallSetupActivity : Activity() {
     private val recordingFolderRequest = 501
+    private var recordingFolderCheck: String? = null
     private lateinit var body: LinearLayout
     private var simDialog: AlertDialog? = null
     private val phonePermissions = arrayOf(Manifest.permission.READ_PHONE_STATE,Manifest.permission.READ_CALL_LOG,Manifest.permission.CALL_PHONE)
@@ -43,6 +44,7 @@ class LiveCallSetupActivity : Activity() {
         if (requestCode == recordingFolderRequest && resultCode == RESULT_OK && data?.data != null) {
             try {
                 RecordingSync.setFolder(this, data.data!!)
+                recordingFolderCheck = null
                 render()
             } catch (_: Exception) {
                 Toast.makeText(this, t("Recorder folder access failed. Choose a readable folder.",
@@ -177,6 +179,34 @@ class LiveCallSetupActivity : Activity() {
             val pick = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
             startActivityForResult(pick, recordingFolderRequest)
+        }
+        if (recordingFolderCheck != null) text(recordingFolderCheck!!)
+        button(t("Check selected folder for audio", "தேர்ந்த கோப்புறையில் ஆடியோ உள்ளதா பார்")) {
+            if (!RecordingSync.folderReady(this)) {
+                recordingFolderCheck = t("Choose a readable recorder folder first.", "முதலில் படிக்கக்கூடிய ரெக்கார்டர் கோப்புறையைத் தேர்ந்தெடுக்கவும்.")
+                render()
+            } else {
+                recordingFolderCheck = t("Checking folder…", "கோப்புறையைச் சோதிக்கிறது…")
+                render()
+                val checkedFolder = RecordingSync.folder(this)
+                Thread {
+                    val result = try {
+                        val count = RecordingSync.visibleAudioCount(this)
+                        if (count == 0) t("No supported audio files visible in this folder. Record a consenting test call in the Phone app, then check again. APS Connect cannot read private Phone app recordings.",
+                            "இந்தக் கோப்புறையில் படிக்கக்கூடிய ஆடியோ கோப்புகள் இல்லை. ஒப்புதல் பெற்ற சோதனை அழைப்பைப் Phone app-இல் பதிவு செய்து மீண்டும் பாருங்கள். Phone app-ன் தனிப்பட்ட பதிவுகளை APS Connect படிக்க முடியாது.")
+                        else t("$count supported audio file(s) visible. This does not confirm that the filename matches a lead or that both voices were recorded.",
+                            "$count படிக்கக்கூடிய ஆடியோ கோப்பு(கள்) உள்ளன. கோப்புப் பெயர் லீடுடன் பொருந்துவதையோ இரு குரல்களும் பதிவானதையோ இது உறுதிப்படுத்தாது.")
+                    } catch (_: Exception) {
+                        t("Could not read the selected folder. Choose a readable recorder folder again.",
+                            "தேர்ந்த கோப்புறையைப் படிக்க முடியவில்லை. படிக்கக்கூடிய ரெக்கார்டர் கோப்புறையை மீண்டும் தேர்ந்தெடுக்கவும்.")
+                    }
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && RecordingSync.folder(this) == checkedFolder) {
+                            recordingFolderCheck = result; render()
+                        }
+                    }
+                }.start()
+            }
         }
         button(if (RecordingSync.enabled(this)) t("Turn auto-sync OFF", "தானியங்கி அனுப்புதல் OFF") else t("Turn auto-sync ON", "தானியங்கி அனுப்புதல் ON")) {
             if (!RecordingSync.enabled(this) && !folderReady) {
