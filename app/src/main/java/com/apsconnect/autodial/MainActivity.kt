@@ -601,6 +601,8 @@ class MainActivity : ComponentActivity() {
     private fun startBackgroundWorkers() {
         val granted = { p: String -> ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED }
 
+        RecordingCatchupJob.schedule(this)
+
         if (granted(Manifest.permission.READ_PHONE_STATE) && granted(Manifest.permission.READ_CALL_LOG)) {
             CallLogReporter.startListening(this)
         }

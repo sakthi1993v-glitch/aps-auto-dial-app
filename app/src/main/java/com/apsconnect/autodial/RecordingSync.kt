@@ -17,11 +17,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** Opt-in sync of files made by the phone's own recorder. This does not turn Android call recording on. */
 object RecordingSync {
     private const val PREFS = "office_recording_sync"
+    private const val ENABLED_SINCE = "enabled_since_ms"
     private const val URL_UPLOAD = "https://agent.adiparasakthicharitabletrust.in/crm/api/recordings"
     private const val MAX_BYTES = 12L * 1024 * 1024
     private const val MAX_AGE_MS = 3L * 24 * 60 * 60 * 1000
     private val running = AtomicBoolean(false)
     private val lock = Any()
+    private val syncLock = Any()
     private fun atMillis(value: String): Long = try {
         SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
             .parse(value)?.time ?: 0L
@@ -41,17 +43,32 @@ object RecordingSync {
         return context.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
     }
     fun pendingCount(context: Context): Int = synchronized(lock) { queue(context).length() }
+    /** Legacy ON users had no consent timestamp. Start a new window and drop old unsent audio. */
+    fun ensureConsentEpoch(context: Context) = synchronized(lock) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean("enabled", false) && prefs.getLong(ENABLED_SINCE, 0L) <= 0L) {
+            prefs.edit().putLong(ENABLED_SINCE, System.currentTimeMillis())
+                .putString("pending", "[]").commit()
+        }
+    }
     fun setEnabled(context: Context, value: Boolean) {
         synchronized(lock) {
-            val edit = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("enabled", value)
-            if (!value) edit.putString("pending", "[]") // OFF also discards unsent work; office copies already sent stay intact
-            edit.apply()
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val wasEnabled = prefs.getBoolean("enabled", false)
+            val edit = prefs.edit().putBoolean("enabled", value)
+            if (value && (!wasEnabled || prefs.getLong(ENABLED_SINCE, 0L) <= 0L)) {
+                edit.putLong(ENABLED_SINCE, System.currentTimeMillis()).putString("pending", "[]")
+            }
+            if (!value) edit.putLong(ENABLED_SINCE, 0L).putString("pending", "[]")
+            edit.commit() // consent cutoff must be durable before scheduling/uploading
         }
+        RecordingCatchupJob.schedule(context)
         if (value) syncPending(context)
     }
     fun setFolder(context: Context, uri: Uri) {
         context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("folder", uri.toString()).apply()
+        RecordingCatchupJob.schedule(context)
         syncPending(context)
     }
     private fun queue(context: Context): JSONArray = try {
@@ -68,6 +85,10 @@ object RecordingSync {
         val eventId = ev.optString("eventId")
         if (!Regex("[A-Za-z0-9_-]{3,80}").matches(eventId)) return
         synchronized(lock) {
+            ensureConsentEpoch(context)
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            if (!RecordingConsentPolicy.canQueue(prefs.getBoolean("enabled", false),
+                    prefs.getLong(ENABLED_SINCE, 0L), atMillis(ev.optString("at")))) return
             val q = queue(context)
             if ((0 until q.length()).any { q.optJSONObject(it)?.optString("eventId") == eventId }) return
             val keep = JSONArray()
@@ -134,7 +155,19 @@ object RecordingSync {
         if (!enabled(context) || !folderReady(context) || !running.compareAndSet(false, true)) return
         Thread {
             try {
-                val tree = folder(context) ?: return@Thread
+                synchronized(syncLock) { syncPendingNow(context) }
+            } finally { running.set(false) }
+        }.start()
+    }
+
+    /** JobService waits for this work before reporting completion to Android. */
+    fun syncPendingBlocking(context: Context) = synchronized(syncLock) { syncPendingNow(context) }
+
+    private fun syncPendingNow(context: Context) {
+        ensureConsentEpoch(context)
+        if (!enabled(context) || !folderReady(context)) return
+        try {
+                val tree = folder(context) ?: return
                 val alreadyUsed = usedFiles(context)
                 val files = files(context, tree).filter { it.uri.toString() !in alreadyUsed }
                 val q = synchronized(lock) { queue(context) }
@@ -146,6 +179,9 @@ object RecordingSync {
                     val ev = q.optJSONObject(i) ?: continue
                     val id = ev.optString("eventId")
                     val at = atMillis(ev.optString("at"))
+                    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    if (!RecordingConsentPolicy.canQueue(prefs.getBoolean("enabled", false),
+                            prefs.getLong(ENABLED_SINCE, 0L), at)) { done.add(id); continue }
                     if (at < cutoff) { done.add(id); continue }
                     val file = match(ev, files) ?: continue
                     if (!used.add(file.uri)) continue
@@ -160,9 +196,8 @@ object RecordingSync {
                     }
                     writeQueue(context, remaining)
                 }
-            } catch (error: Exception) {
-                Log.w("RecordingSync", "Recorder folder unavailable: ${error.javaClass.simpleName}")
-            } finally { running.set(false) }
-        }.start()
+        } catch (error: Exception) {
+            Log.w("RecordingSync", "Recorder folder unavailable: ${error.javaClass.simpleName}")
+        }
     }
 }

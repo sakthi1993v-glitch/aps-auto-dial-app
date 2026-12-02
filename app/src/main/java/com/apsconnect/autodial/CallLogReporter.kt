@@ -76,6 +76,7 @@ object CallLogReporter {
     private val syncLock = Any()
     private val queueLock = Any()
     private val flushing = AtomicBoolean(false)
+    private val flushLock = Any()
     private val handler = Handler(Looper.getMainLooper())
     private var periodic: Runnable? = null
 
@@ -196,6 +197,16 @@ object CallLogReporter {
             }
             flushQueue(context)
         }.start()
+    }
+
+    /** Called by the persisted job on its worker thread; completes before jobFinished. */
+    fun syncCallLogBlocking(context: Context) {
+        synchronized(syncLock) {
+            try { syncOnce(context) }
+            catch (e: Exception) { Log.w(TAG, "Background call-log sync failed: ${e.javaClass.simpleName}") }
+        }
+        synchronized(flushLock) { flushQueueNow(context) }
+        RecordingSync.syncPendingBlocking(context)
     }
 
     private fun syncOnce(context: Context) {
@@ -418,6 +429,12 @@ object CallLogReporter {
     fun flushQueue(context: Context) {
         if (!flushing.compareAndSet(false, true)) return
         Thread {
+            try { synchronized(flushLock) { flushQueueNow(context) } }
+            finally { flushing.set(false) }
+        }.start()
+    }
+
+    private fun flushQueueNow(context: Context) {
             try {
                 val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 val snapshot = synchronized(queueLock) { readQueue(prefs) }
@@ -456,18 +473,12 @@ object CallLogReporter {
                     }
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "flushQueue: failed, resetting queue", e)
-                try {
-                    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                        .edit().putString(QUEUE_KEY, "[]").apply()
-                } catch (e2: Exception) {
-                    Log.e(TAG, "flushQueue: reset failed", e2)
-                }
+                // An OS stop, temporary storage error or network exception must not erase
+                // accepted call events; the next periodic job or app launch can retry them.
+                Log.w(TAG, "flushQueue: retry later (${e.javaClass.simpleName})")
             } finally {
-                flushing.set(false)
                 RecordingSync.syncPending(context)
                 QuickCallNotes.retryPending(context)
             }
-        }.start()
     }
 }
