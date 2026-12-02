@@ -315,7 +315,11 @@ object CallLogReporter {
         // ONE batch POST per run (chunks of <=200). OK/DROP = handled; RETRY = queue the chunk.
         // Re-sending after an uncertain failure is safe: the server dedupes per staff+eventId.
         for (chunk in batch.chunked(MAX_BATCH)) {
-            if (sendBatch(chunk) == Send.RETRY) for (ev in chunk) enqueue(context, ev)
+            when (sendBatch(chunk)) {
+                Send.OK -> for (ev in chunk) RecordingSync.noteAccepted(context, ev)
+                Send.RETRY -> for (ev in chunk) enqueue(context, ev)
+                Send.DROP -> Unit
+            }
         }
         // Stopped at the cap: step the date cursor back 1 ms so rows sharing the last
         // millisecond are re-read next run (idempotent via eventId). Only when the whole
@@ -323,6 +327,7 @@ object CallLogReporter {
         if (capped && maxDate > firstDate) maxDate -= 1
         prefs.edit().putLong(CURSOR_KEY, maxDate).putLong(LAST_ID_KEY, maxId).apply()
         if (processed > 0) Log.i(TAG, "syncCallLog: processed $processed call(s)")
+        RecordingSync.syncPending(context)
     }
 
     private fun eventJson(
@@ -434,7 +439,9 @@ object CallLogReporter {
                     }
                     // Send in order, in batches; stop at the first batch that needs a retry.
                     for (chunk in valid.chunked(MAX_BATCH)) {
-                        if (sendBatch(chunk) == Send.RETRY) break
+                        val sent = sendBatch(chunk)
+                        if (sent == Send.RETRY) break
+                        if (sent == Send.OK) for (ev in chunk) RecordingSync.noteAccepted(context, ev)
                         for (ev in chunk) finished.add(ev.toString())   // OK or DROP
                     }
                     synchronized(queueLock) {
@@ -458,6 +465,8 @@ object CallLogReporter {
                 }
             } finally {
                 flushing.set(false)
+                RecordingSync.syncPending(context)
+                QuickCallNotes.retryPending(context)
             }
         }.start()
     }

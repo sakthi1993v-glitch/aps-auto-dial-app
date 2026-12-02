@@ -41,6 +41,8 @@
         </activity>
 
         <activity android:name=".LiveCallSetupActivity" android:exported="false" />
+        <receiver android:name=".QuickCallNoteReceiver" android:exported="false" />
+        <activity android:name=".QuickCallNoteReviewActivity" android:exported="false" />
         <activity android:name=".InCallActivity" android:exported="false" android:launchMode="singleTop" android:showWhenLocked="true" android:turnScreenOn="true" />
         <activity android:name=".DialerActivity" android:exported="true">
             <intent-filter>

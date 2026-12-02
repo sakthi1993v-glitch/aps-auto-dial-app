@@ -22,6 +22,7 @@ import androidx.core.content.ContextCompat
 
 /** One staff setup screen; all permissions, SIM changes and Phone-role choices stay explicit. English / Tamil via [Lang]. */
 class LiveCallSetupActivity : Activity() {
+    private val recordingFolderRequest = 501
     private lateinit var body: LinearLayout
     private var simDialog: AlertDialog? = null
     private val phonePermissions = arrayOf(Manifest.permission.READ_PHONE_STATE,Manifest.permission.READ_CALL_LOG,Manifest.permission.CALL_PHONE)
@@ -35,6 +36,19 @@ class LiveCallSetupActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode,permissions,grantResults)
         render()
+    }
+    @Deprecated("Activity result API is retained for the Android 7 minimum version")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == recordingFolderRequest && resultCode == RESULT_OK && data?.data != null) {
+            try {
+                RecordingSync.setFolder(this, data.data!!)
+                render()
+            } catch (_: Exception) {
+                Toast.makeText(this, t("Recorder folder access failed. Choose a readable folder.",
+                    "ரெக்கார்டர் கோப்புறை அணுகல் தோல்வி. படிக்கக்கூடிய கோப்புறையைத் தேர்ந்தெடுக்கவும்."), Toast.LENGTH_LONG).show()
+            }
+        }
     }
     override fun onDestroy() { simDialog?.dismiss(); simDialog = null; super.onDestroy() }
     private fun dp(n: Int) = (resources.displayMetrics.density*n).toInt()
@@ -121,6 +135,7 @@ class LiveCallSetupActivity : Activity() {
         button(t("Open App notification settings","App அறிவிப்பு அமைப்புகளைத் திற")) {
             if(Build.VERSION.SDK_INT>=26) openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName)) else appSettings()
         }
+        button(t("Pending office call notes","நிலுவையில் உள்ள அலுவலக அழைப்புக் குறிப்புகள்")) { startActivity(Intent(this, QuickCallNoteReviewActivity::class.java)) }
         if(Build.VERSION.SDK_INT>=26 && !status.callChannelEnabled) button(t("Enable Phone-call notification channel","போன் அழைப்பு அறிவிப்பு சேனலை இயக்கு")) { openSettings(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName).putExtra(Settings.EXTRA_CHANNEL_ID,"aps_calls")) }
         section(t("5. Default Phone app — precise live calls","5. இயல்புநிலை போன் செயலி — துல்லியமான நேரடி அழைப்புகள்"))
         text(t("Default Phone app: ${if(status.defaultPhone) "APS Connect" else "Another app"}. Exact dialing/connected state and counterparty require the Android Phone role. Without it, activity may be coarse or the number unavailable. APS Connect supplies the incoming and ongoing call screen when you choose this role.",
@@ -152,7 +167,29 @@ class LiveCallSetupActivity : Activity() {
             true -> t("Allowed — Android can display the incoming-call screen over the lock screen.","அனுமதிக்கப்பட்டது — பூட்டுத் திரையின் மேல் உள்வரும் அழைப்புத் திரையை Android காட்ட முடியும்.")
             false -> t("Not allowed — locked-screen incoming calls may be limited to notifications until you allow this setting.","அனுமதிக்கப்படவில்லை — இந்த அமைப்பை அனுமதிக்கும் வரை பூட்டிய நிலையில் உள்வரும் அழைப்புகள் அறிவிப்புகளுக்கு மட்டுமே வரையறுக்கப்படலாம்.") })
         if(Build.VERSION.SDK_INT>=34) button(t("Open full-screen call settings","முழுத்திரை அழைப்பு அமைப்புகளைத் திற")) { openSettings(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,Uri.parse("package:$packageName"))) }
-        section(t("7. Status and Android App settings","7. நிலை மற்றும் Android App அமைப்புகள்"))
+        section(t("7. Office call recording files","7. அலுவலக அழைப்பு ரெக்கார்டிங் கோப்புகள்"))
+        text(t("First turn on automatic call recording in your Phone app. APS Connect cannot switch the Phone app recorder on or record both voices itself. Only supported phone recorders with a readable folder can auto-sync Office-SIM recordings.",
+            "முதலில் Phone app-இல் தானியங்கி call recording-ஐ இயக்கவும். APS Connect அதை இயக்கவோ இரு குரல்களையும் தானாகப் பதிவு செய்யவோ முடியாது. படிக்கக்கூடிய கோப்புறை உள்ள போன்களில் அலுவலக சிம் பதிவுகள் மட்டும் தானாக அனுப்பப்படும்."))
+        val folderReady = RecordingSync.folderReady(this)
+        text(t("Recorder folder: ${if (folderReady) "Selected" else "Not available"} · Auto-sync: ${if (RecordingSync.enabled(this)) "ON" else "OFF"} · Pending: ${RecordingSync.pendingCount(this)}",
+            "ரெக்கார்டர் கோப்புறை: ${if (folderReady) "தேர்வு செய்யப்பட்டது" else "கிடைக்கவில்லை"} · தானியங்கி அனுப்புதல்: ${if (RecordingSync.enabled(this)) "ON" else "OFF"} · நிலுவை: ${RecordingSync.pendingCount(this)}"))
+        button(t("Choose recorder folder (once)", "ரெக்கார்டர் கோப்புறையைத் தேர்ந்தெடு (ஒருமுறை)")) {
+            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            startActivityForResult(pick, recordingFolderRequest)
+        }
+        button(if (RecordingSync.enabled(this)) t("Turn auto-sync OFF", "தானியங்கி அனுப்புதல் OFF") else t("Turn auto-sync ON", "தானியங்கி அனுப்புதல் ON")) {
+            if (!RecordingSync.enabled(this) && !folderReady) {
+                Toast.makeText(this, t("Choose the recorder folder first.", "முதலில் ரெக்கார்டர் கோப்புறையைத் தேர்ந்தெடுக்கவும்."), Toast.LENGTH_LONG).show()
+            } else {
+                RecordingSync.setEnabled(this, !RecordingSync.enabled(this)); render()
+            }
+        }
+        text(t("OFF stops future uploads and clears unsent matches. It does not turn off the Phone app recorder. Deleting a phone file before sync makes it unavailable to managers; deleting it after sync does not remove the office copy.",
+            "OFF செய்தால் அனுப்புவது நிற்கும்; அனுப்பப்படாத பட்டியல் அழியும். Phone app recording அணையாது. Sync-க்கு முன் phone file நீக்கினால் manager-க்கு கிடைக்காது; sync-க்கு பின் நீக்கினாலும் office copy இருக்கும்."))
+        text(t("Auto-sync runs while APS Connect is open. If the app is closed or the phone is offline, matching and retry resume when APS Connect opens again (for calls within 3 days). A transfer already in progress may finish after OFF is tapped.",
+            "APS Connect திறந்திருக்கும் போது auto-sync நடக்கும். App மூடப்பட்டிருந்தாலோ இணையம் இல்லாவிட்டாலோ, மீண்டும் திறக்கும்போது 3 நாட்களுக்குள் உள்ள calls-க்கு sync முயலும். OFF அழுத்தும் முன் தொடங்கிய அனுப்புதல் முடிந்துவிடலாம்."))
+        section(t("8. Status and Android App settings","8. நிலை மற்றும் Android App அமைப்புகள்"))
         text(t("App ${BuildConfig.VERSION_NAME}\n${LiveCallReporter.deliveryStatus}\nReturn from Android settings to refresh this checklist automatically.",
             "செயலி ${BuildConfig.VERSION_NAME}\n${LiveCallReporter.deliveryStatus}\nஇந்தப் பட்டியல் தானாகப் புதுப்பிக்க Android அமைப்புகளிலிருந்து திரும்பவும்."))
         button(t("Refresh setup status","அமைப்பு நிலையைப் புதுப்பி")) { render() }
