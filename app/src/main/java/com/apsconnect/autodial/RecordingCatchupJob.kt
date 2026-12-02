@@ -55,6 +55,7 @@ class RecordingCatchupJob : JobService() {
 
         fun schedule(context: Context) {
             val jobs = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+            RecordingSync.ensureConsentEpoch(context)
             if (!eligible(context)) { jobs.cancel(JOB_ID); return }
             // Do not reset an existing periodic job on each Activity resume.
             if (jobs.allPendingJobs.any { it.id == JOB_ID }) return
