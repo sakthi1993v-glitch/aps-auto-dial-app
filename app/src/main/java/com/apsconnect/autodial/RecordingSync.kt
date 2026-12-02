@@ -22,6 +22,7 @@ object RecordingSync {
     private const val MAX_AGE_MS = 3L * 24 * 60 * 60 * 1000
     private val running = AtomicBoolean(false)
     private val lock = Any()
+    private val syncLock = Any()
     private fun atMillis(value: String): Long = try {
         SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
             .parse(value)?.time ?: 0L
@@ -47,11 +48,13 @@ object RecordingSync {
             if (!value) edit.putString("pending", "[]") // OFF also discards unsent work; office copies already sent stay intact
             edit.apply()
         }
+        RecordingCatchupJob.schedule(context)
         if (value) syncPending(context)
     }
     fun setFolder(context: Context, uri: Uri) {
         context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("folder", uri.toString()).apply()
+        RecordingCatchupJob.schedule(context)
         syncPending(context)
     }
     private fun queue(context: Context): JSONArray = try {
@@ -134,7 +137,18 @@ object RecordingSync {
         if (!enabled(context) || !folderReady(context) || !running.compareAndSet(false, true)) return
         Thread {
             try {
-                val tree = folder(context) ?: return@Thread
+                synchronized(syncLock) { syncPendingNow(context) }
+            } finally { running.set(false) }
+        }.start()
+    }
+
+    /** JobService waits for this work before reporting completion to Android. */
+    fun syncPendingBlocking(context: Context) = synchronized(syncLock) { syncPendingNow(context) }
+
+    private fun syncPendingNow(context: Context) {
+        if (!enabled(context) || !folderReady(context)) return
+        try {
+                val tree = folder(context) ?: return
                 val alreadyUsed = usedFiles(context)
                 val files = files(context, tree).filter { it.uri.toString() !in alreadyUsed }
                 val q = synchronized(lock) { queue(context) }
@@ -160,9 +174,8 @@ object RecordingSync {
                     }
                     writeQueue(context, remaining)
                 }
-            } catch (error: Exception) {
-                Log.w("RecordingSync", "Recorder folder unavailable: ${error.javaClass.simpleName}")
-            } finally { running.set(false) }
-        }.start()
+        } catch (error: Exception) {
+            Log.w("RecordingSync", "Recorder folder unavailable: ${error.javaClass.simpleName}")
+        }
     }
 }
