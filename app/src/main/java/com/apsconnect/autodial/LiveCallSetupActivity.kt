@@ -187,6 +187,8 @@ class LiveCallSetupActivity : Activity() {
         }
         text(t("OFF stops future uploads and clears unsent matches. It does not turn off the Phone app recorder. Deleting a phone file before sync makes it unavailable to managers; deleting it after sync does not remove the office copy.",
             "OFF செய்தால் அனுப்புவது நிற்கும்; அனுப்பப்படாத பட்டியல் அழியும். Phone app recording அணையாது. Sync-க்கு முன் phone file நீக்கினால் manager-க்கு கிடைக்காது; sync-க்கு பின் நீக்கினாலும் office copy இருக்கும்."))
+        text(t("Auto-sync runs while APS Connect is open. If the app is closed or the phone is offline, matching and retry resume when APS Connect opens again (for calls within 3 days). A transfer already in progress may finish after OFF is tapped.",
+            "APS Connect திறந்திருக்கும் போது auto-sync நடக்கும். App மூடப்பட்டிருந்தாலோ இணையம் இல்லாவிட்டாலோ, மீண்டும் திறக்கும்போது 3 நாட்களுக்குள் உள்ள calls-க்கு sync முயலும். OFF அழுத்தும் முன் தொடங்கிய அனுப்புதல் முடிந்துவிடலாம்."))
         section(t("8. Status and Android App settings","8. நிலை மற்றும் Android App அமைப்புகள்"))
         text(t("App ${BuildConfig.VERSION_NAME}\n${LiveCallReporter.deliveryStatus}\nReturn from Android settings to refresh this checklist automatically.",
             "செயலி ${BuildConfig.VERSION_NAME}\n${LiveCallReporter.deliveryStatus}\nஇந்தப் பட்டியல் தானாகப் புதுப்பிக்க Android அமைப்புகளிலிருந்து திரும்பவும்."))
