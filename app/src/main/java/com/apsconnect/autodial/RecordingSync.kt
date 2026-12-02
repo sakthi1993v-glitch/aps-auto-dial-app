@@ -43,6 +43,11 @@ object RecordingSync {
         return context.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
     }
     fun pendingCount(context: Context): Int = synchronized(lock) { queue(context).length() }
+    /** Read-only setup check. A visible audio file is not proof that call matching will succeed. */
+    fun visibleAudioCount(context: Context): Int {
+        if (!folderReady(context)) throw IllegalStateException("Recorder folder is not readable")
+        return files(context, folder(context) ?: throw IllegalStateException("Recorder folder is missing")).size
+    }
     /** Legacy ON users had no consent timestamp. Start a new window and drop old unsent audio. */
     fun ensureConsentEpoch(context: Context) = synchronized(lock) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -106,7 +111,8 @@ object RecordingSync {
         val cols = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_LAST_MODIFIED, DocumentsContract.Document.COLUMN_SIZE)
         val out = ArrayList<AudioFile>()
-        resolver.query(children, cols, null, null, null)?.use { cursor ->
+        (resolver.query(children, cols, null, null, null)
+            ?: throw IllegalStateException("Recorder folder query failed")).use { cursor ->
             while (cursor.moveToNext() && out.size < 1000) {
                 val name = cursor.getString(1) ?: continue
                 val type = when (name.substringAfterLast('.', "").lowercase()) {
